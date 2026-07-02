@@ -1,0 +1,332 @@
+"""AI Catalog Trust Manifest: build, sign, and verify.
+
+This implements the Level 3 "Trusted Catalog" trust mechanism exactly as the
+official AI Catalog spec (ai-catalog.io, v1.0 draft) defines it — a Trust Manifest
+with `identity`, `attestations[]`, `provenance[]`, and a `signature` that is a
+**detached JWS [RFC7515] over the JCS [RFC8785] canonicalization** of the manifest
+with `signature` removed; keys resolved by `kid` from a DID document or JWK Set.
+
+It ALSO implements ONE PROPOSED extension that is NOT in the official spec:
+
+  * subject-binding — a signed `subject {url, mediaType, digest}` that ties the
+    signature to the *served artifact bytes*. The official v1.0 spec has no such
+    field, which leaves a substitution attack open: an attacker who repoints an
+    entry's `url` to a different artifact keeps a valid manifest signature. This
+    is a documented gap in the current spec, not an oversight of ours; we add
+    `subject` to DEMONSTRATE a fix and offer it as a contribution. It is clearly
+    OURS-PROPOSED, not ratified — a spec-only consumer can ignore `subject` and
+    remain conformant, and `verify_manifest(require_subject_binding=False)` models
+    exactly the current-spec behaviour.
+
+The other checks below ARE spec-conformant:
+  * identity anchoring — `identity` domain aligns with the publisher segment of
+                        the entry's `urn:air:` identifier.
+  * algorithm allowlist (RFC 8725), detached JWS over JCS (RFC 8785/7515).
+  * freshness          — `issuedAt` required when signed; optional `expiresAt`.
+
+`verify_manifest` returns a structured VerificationResult listing every check and
+its outcome, so the same call doubles as the substitution-attack demonstration:
+run it with `require_subject_binding=False` and the swapped artifact is accepted
+(the open gap); run it with the default and the signed `subject.digest` rejects
+the swap (the proposed fix).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+from urllib.parse import urlparse
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import (
+    Ed25519PrivateKey,
+    Ed25519PublicKey,
+)
+
+from . import jws
+from .attestations import sha256_digest
+
+# urn:air:{publisher}:{namespace...}:{name}
+_URN_AIR = re.compile(r"^urn:air:(?P<publisher>[^:]+):(?P<rest>.+)$")
+
+# Spec Digest Format: consumers MUST reject algorithms weaker than SHA-256.
+_STRONG_DIGEST_ALGOS = {"sha256", "sha384", "sha512"}
+
+
+def _parse_digest(digest: str | None) -> tuple[str, str]:
+    """Split `algo:hex` into (lowercased algo, hex). ('', '') if malformed."""
+    algo, sep, hexval = (digest or "").partition(":")
+    if not sep or not hexval:
+        return ("", "")
+    return (algo.lower(), hexval.lower())
+
+
+def _compute_digest(data: bytes, algo: str) -> str:
+    """Compute `algo:hex` for a permitted strong algorithm."""
+    h = hashlib.new(algo)
+    h.update(data)
+    return f"{algo}:{h.hexdigest()}"
+
+
+class ManifestError(Exception):
+    """Raised for structural problems while building or parsing a manifest."""
+
+
+def publisher_domain_from_identifier(identifier: str) -> str:
+    """Extract the publisher domain segment from a urn:air: identifier."""
+    if not isinstance(identifier, str):
+        raise ManifestError(f"entry identifier is not a string: {identifier!r}")
+    m = _URN_AIR.match(identifier)
+    if not m:
+        raise ManifestError(
+            f"entry identifier is not a urn:air: URN: {identifier!r}"
+        )
+    return m.group("publisher").lower()
+
+
+def identity_domain(identity: str) -> str:
+    """Trust domain (origin) of an identity URI.
+
+    Supports the schemes we actually issue and resolve: ``did:web``, ``https``,
+    ``spiffe``. Any other scheme (including the loosely-defined ``dns:`` form,
+    whose authority is ambiguous) is rejected so alignment fails closed rather
+    than naming an authority the URI does not control.
+    """
+    if not isinstance(identity, str):
+        raise ManifestError(f"identity is not a string: {identity!r}")
+    if identity.startswith("did:web:"):
+        # did:web encodes the resolution origin. The first colon-separated element
+        # is host[:port], with the port percent-encoded as %3A. Keep the port: it
+        # is part of the origin a resolver contacts, so a port-bearing DID must NOT
+        # align with the bare apex domain.
+        first = identity[len("did:web:") :].split(":", 1)[0]
+        if not first:
+            raise ManifestError(f"empty did:web host: {identity!r}")
+        return first.replace("%3A", ":").replace("%3a", ":").lower()
+    parsed = urlparse(identity)
+    if parsed.scheme in ("https", "spiffe") and parsed.hostname:
+        host = parsed.hostname.lower()
+        return f"{host}:{parsed.port}" if parsed.port else host
+    raise ManifestError(f"unsupported or ambiguous identity URI scheme: {identity!r}")
+
+
+def _parse_iso8601(value: str) -> datetime:
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def build_trust_manifest(
+    *,
+    identity: str,
+    artifact_url: str,
+    artifact_media_type: str,
+    artifact_bytes: bytes,
+    issued_at: str,
+    expires_at: str | None = None,
+    attestations: list[dict] | None = None,
+    provenance: list[dict] | None = None,
+    trust_schema: dict | None = None,
+    metadata: dict | None = None,
+    identity_type: str | None = None,
+) -> dict:
+    """Assemble an unsigned Trust Manifest, including the proposed `subject`-binding.
+
+    `subject` binds the signature to the exact served artifact bytes and closes the
+    substitution attack once the manifest is signed. NOTE: `subject` is a PROPOSED
+    extension (see the module docstring) — it is not in the official v1.0 spec. A
+    spec-only consumer may ignore it; we include it as our recommended best practice
+    and contribution.
+    """
+    manifest: dict = {
+        "identity": identity,
+        "subject": {
+            "url": artifact_url,
+            "mediaType": artifact_media_type,
+            "digest": sha256_digest(artifact_bytes),
+        },
+        "issuedAt": issued_at,
+    }
+    if identity_type:
+        manifest["identityType"] = identity_type
+    if expires_at:
+        manifest["expiresAt"] = expires_at
+    if trust_schema:
+        manifest["trustSchema"] = trust_schema
+    if attestations:
+        manifest["attestations"] = attestations
+    if provenance:
+        manifest["provenance"] = provenance
+    if metadata:
+        manifest["metadata"] = metadata
+    return manifest
+
+
+def sign_manifest(
+    manifest: dict, private_key: Ed25519PrivateKey, kid: str
+) -> dict:
+    """Return a copy of the manifest with a detached JWS in `signature`."""
+    payload = {k: v for k, v in manifest.items() if k != "signature"}
+    signature = jws.sign_detached(payload, private_key, kid)
+    return {**payload, "signature": signature}
+
+
+@dataclass
+class Check:
+    name: str
+    passed: bool
+    detail: str = ""
+
+
+@dataclass
+class VerificationResult:
+    checks: list[Check] = field(default_factory=list)
+
+    def add(self, name: str, passed: bool, detail: str = "") -> bool:
+        self.checks.append(Check(name, passed, detail))
+        return passed
+
+    @property
+    def ok(self) -> bool:
+        return all(c.passed for c in self.checks)
+
+    @property
+    def failures(self) -> list[Check]:
+        return [c for c in self.checks if not c.passed]
+
+    def summary(self) -> str:
+        lines = [f"  [{'PASS' if c.passed else 'FAIL'}] {c.name}"
+                 + (f" — {c.detail}" if c.detail else "")
+                 for c in self.checks]
+        verdict = "VERIFIED" if self.ok else "REJECTED"
+        return f"{verdict}\n" + "\n".join(lines)
+
+
+# A fetcher maps a URL to its bytes. The default does an SSRF-safe network fetch;
+# tests/vectors pass an offline fetcher backed by a dict.
+Fetcher = Callable[[str], bytes]
+
+
+def verify_manifest(
+    manifest: dict,
+    *,
+    entry_identifier: str,
+    entry_url: str,
+    entry_type: str,
+    public_key: Ed25519PublicKey,
+    fetch: Fetcher,
+    now: datetime | None = None,
+    require_subject_binding: bool = True,
+    max_age: timedelta | None = None,
+) -> VerificationResult:
+    """Verify a Trust Manifest against its catalog entry.
+
+    Set `require_subject_binding=False` to model the pre-PR-#47 behaviour (no
+    signed url/digest binding) — used by the vectors to demonstrate that the
+    substitution attack succeeds without subject-binding and fails with it.
+    """
+    result = VerificationResult()
+    now = now or datetime.now(timezone.utc)
+
+    # A verifier must reject malformed input as a structured FAIL, never crash.
+    if not isinstance(manifest, dict):
+        result.add("manifest-structure", False, "manifest is not a JSON object")
+        return result
+
+    # 1. Identity anchoring: identity domain MUST align with the entry's publisher.
+    try:
+        pub_domain = publisher_domain_from_identifier(entry_identifier)
+        id_domain = identity_domain(manifest.get("identity"))
+        result.add(
+            "identity-domain-alignment",
+            id_domain == pub_domain,
+            f"identity={id_domain!r} vs publisher={pub_domain!r}",
+        )
+    except (ManifestError, KeyError, AttributeError, TypeError) as exc:
+        result.add("identity-domain-alignment", False, str(exc))
+
+    # 2. Signature: detached JWS over JCS of the manifest with `signature` removed.
+    #    Algorithm allowlist (reject none/HMAC) is enforced inside verify_detached.
+    signature = manifest.get("signature")
+    if not signature:
+        result.add("signature-present", False, "no signature field")
+    else:
+        payload = {k: v for k, v in manifest.items() if k != "signature"}
+        try:
+            header = jws.verify_detached(signature, payload, public_key)
+            result.add("signature-valid", True, f"alg={header.get('alg')} kid={header.get('kid')}")
+        except jws.JwsError as exc:
+            result.add("signature-valid", False, str(exc))
+
+    # 3. Freshness: issuedAt required; expiresAt (if present) must be in the future.
+    issued_at = manifest.get("issuedAt")
+    if not issued_at:
+        result.add("freshness-issuedAt", False, "missing issuedAt")
+    else:
+        try:
+            issued_dt = _parse_iso8601(issued_at)
+            result.add("freshness-issuedAt", issued_dt <= now,
+                       f"issuedAt={issued_at}")
+            # Optional anti-longevity clamp: a manifest with no expiresAt is
+            # otherwise valid forever. Off by default (spec leaves expiry optional).
+            if max_age is not None:
+                result.add("freshness-max-age", (now - issued_dt) <= max_age,
+                           f"age={(now - issued_dt)} max={max_age}")
+        except (ValueError, AttributeError, TypeError) as exc:
+            result.add("freshness-issuedAt", False, f"unparseable issuedAt: {exc}")
+    if "expiresAt" in manifest:
+        try:
+            exp_dt = _parse_iso8601(manifest["expiresAt"])
+            result.add("freshness-expiresAt", exp_dt > now,
+                       f"expiresAt={manifest['expiresAt']}")
+        except (ValueError, AttributeError, TypeError) as exc:
+            result.add("freshness-expiresAt", False, f"unparseable expiresAt: {exc}")
+
+    # 4. Subject-binding (PR #47): the signed subject MUST match the served artifact.
+    if require_subject_binding:
+        subject = manifest.get("subject")
+        if not isinstance(subject, dict):
+            result.add("subject-binding", False,
+                       "no signed subject object (vulnerable to substitution)")
+        else:
+            # subject.url is OPTIONAL (ADR-0014): the signed digest is the binding,
+            # so a manifest need not pin a url. Only enforce the url-match WHEN the
+            # signed subject actually asserts one; an absent url means "not bound to
+            # a url" and is skipped, not failed. The digest + mediaType checks below
+            # remain the substitution-attack guard in either case.
+            sig_url = subject.get("url")
+            if sig_url is not None:
+                if not entry_url or not isinstance(entry_url, str):
+                    # subject pins a url but the catalog entry has none to match it
+                    # against — a None==None slip must never pass as a match.
+                    result.add("subject-url-matches-entry", False,
+                               f"subject.url={sig_url!r} but catalog entry has no usable url: {entry_url!r}")
+                else:
+                    url_ok = sig_url == entry_url
+                    result.add("subject-url-matches-entry", url_ok,
+                               f"subject.url={sig_url!r} entry.url={entry_url!r}")
+            type_ok = subject.get("mediaType") == entry_type
+            result.add("subject-mediaType-matches-entry", type_ok,
+                       f"subject.mediaType={subject.get('mediaType')!r} entry.type={entry_type!r}")
+            sig_digest = subject.get("digest")
+            algo, _hex = _parse_digest(sig_digest)
+            if algo not in _STRONG_DIGEST_ALGOS:
+                # Reject weak/absent algorithms outright (spec Digest Format rule);
+                # never fall through to a comparison that could pass on a downgrade.
+                result.add("subject-digest-algorithm", False,
+                           f"weak or malformed digest algorithm: {sig_digest!r}")
+            else:
+                try:
+                    served = fetch(entry_url)
+                    computed = _compute_digest(served, algo)
+                    digest_ok = computed == f"{algo}:{_hex}"
+                    result.add("subject-digest-matches-served-artifact", digest_ok,
+                               f"computed={computed} signed={sig_digest}")
+                except Exception as exc:  # noqa: BLE001 — surface any fetch failure as a check
+                    result.add("subject-digest-matches-served-artifact", False,
+                               f"fetch/compare failed: {exc}")
+
+    return result

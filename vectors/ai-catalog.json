@@ -1,0 +1,62 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "TomeVault",
+    "identifier": "did:web:tomevault.io",
+    "documentationUrl": "https://tomevault.io/docs"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:tomevault.io:skill:code-review",
+      "mediaType": "application/agent-skills+zip",
+      "url": "https://tomevault.io/artifacts/code-review/skill.zip",
+      "displayName": "Code Review Skill",
+      "version": "1.0.0",
+      "publisher": {
+        "identifier": "did:web:tomevault.io",
+        "displayName": "TomeVault",
+        "identityType": "did"
+      },
+      "trustManifest": {
+        "identity": "did:web:tomevault.io",
+        "subject": {
+          "url": "https://tomevault.io/artifacts/code-review/skill.zip",
+          "mediaType": "application/agent-skills+zip",
+          "digest": "sha256:fd18e3432b945fa40c87d75dc7a0487d751d9d5da3026b05bead453c3697cdcb"
+        },
+        "issuedAt": "2026-06-30T12:00:00Z",
+        "identityType": "did",
+        "expiresAt": "2027-06-30T12:00:00Z",
+        "attestations": [
+          {
+            "type": "io.tomevault.consistency-scan",
+            "uri": "https://tomevault.io/attestations/code-review/scan-v13.json",
+            "digest": "sha256:da866f1956d2001a7de098d53ab23140dda26e4e764aea27b060e7dcf10e8cff",
+            "size": 117,
+            "description": "TomeVault scan report, ruleset v13 (grade: gold). Evidence only: recompute the digest and read the report; the consistency dimension is a prediction of divergence risk, not a verdict."
+          }
+        ],
+        "provenance": [
+          {
+            "relation": "publishedFrom",
+            "sourceId": "https://github.com/tomevault/code-review-skill",
+            "sourceDigest": "sha256:fd18e3432b945fa40c87d75dc7a0487d751d9d5da3026b05bead453c3697cdcb"
+          }
+        ],
+        "metadata": {
+          "io.tomevault.scan": {
+            "schemaVersion": "1.2",
+            "grade": "gold",
+            "rulesVersion": "v13",
+            "consistency": {
+              "tier": "high",
+              "score": 0.97,
+              "prediction": true
+            }
+          }
+        },
+        "signature": "eyJhbGciOiJFZERTQSIsImtpZCI6IjU2NDc1YWE3NTQ2MzQ3NGMifQ..VnLlHqahrZnDmghLwcHjHxtYpv3BxCIDeS0CLM1Yskpprz9vz1tRZ0wcueY9ZE98E4akubTA0uOm3zXc-Qw3Dg"
+      }
+    }
+  ]
+}

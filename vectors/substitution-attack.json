@@ -1,0 +1,17 @@
+{
+  "description": "Pre-#47 manifest (no signed subject) accepted under a swapped artifact; the same swap is rejected once subject-binding is added.",
+  "prePR47_manifest": {
+    "identity": "did:web:tomevault.io",
+    "identityType": "did",
+    "issuedAt": "2026-06-30T12:00:00Z",
+    "provenance": [
+      {
+        "relation": "publishedFrom",
+        "sourceId": "https://github.com/tomevault/code-review-skill",
+        "sourceDigest": "sha256:fd18e3432b945fa40c87d75dc7a0487d751d9d5da3026b05bead453c3697cdcb"
+      }
+    ],
+    "signature": "eyJhbGciOiJFZERTQSIsImtpZCI6IjU2NDc1YWE3NTQ2MzQ3NGMifQ..2x0SaTCMdVEu2u8ZLpce3hVFMOridkr-6O5hvTxVqxJiXDn4S8J3jUXdA7wOaX2wxXB5u4gSIy3Btq0P68fTBA"
+  },
+  "served_malicious_artifact_sha256": "sha256:5c41e5a6157e4c4b78c85f8c3075069efc9eff03e1e56a3ea1dd30b593491d28"
+}
