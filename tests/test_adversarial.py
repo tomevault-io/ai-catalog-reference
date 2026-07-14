@@ -231,6 +231,39 @@ def test_subject_url_absent_is_accepted(kp):
     assert not any(c.name == "subject-url-matches-entry" for c in r.checks)
 
 
+def test_builder_omits_subject_url_when_not_given(kp):
+    """The BUILDER must be able to produce a url-less subject, not just the verifier
+    tolerate one. This is what lets us attest a confidential or delivered artifact
+    that has no fetchable url. Previously artifact_url was required and callers had
+    to delete the key after the fact."""
+    priv, pub, kid = kp
+    m = manifest.build_trust_manifest(
+        identity="did:web:tomevault.io", artifact_media_type=MT,
+        artifact_bytes=ARTIFACT, issued_at="2026-06-30T12:00:00Z")
+    assert "url" not in m["subject"]
+    assert m["subject"]["mediaType"] == MT
+    assert m["subject"]["digest"].startswith("sha256:")
+    # And it must survive the round trip: signed, then verified against an entry.
+    signed = manifest.sign_manifest(m, priv, kid)
+    r = _verify(signed, pub)
+    assert r.ok, r.summary()
+    assert not any(c.name == "subject-url-matches-entry" for c in r.checks)
+
+
+def test_builder_still_binds_url_when_given(kp):
+    """Guard the other direction: making artifact_url optional must not make it
+    inert. When supplied it still lands in the signed subject and is still checked."""
+    priv, pub, kid = kp
+    m = manifest.build_trust_manifest(
+        identity="did:web:tomevault.io", artifact_url=URL, artifact_media_type=MT,
+        artifact_bytes=ARTIFACT, issued_at="2026-06-30T12:00:00Z")
+    assert m["subject"]["url"] == URL
+    signed = manifest.sign_manifest(m, priv, kid)
+    r = _verify(signed, pub)
+    assert r.ok, r.summary()
+    assert any(c.name == "subject-url-matches-entry" and c.passed for c in r.checks)
+
+
 # --- Identity anchoring attacks ----------------------------------------------
 
 def test_subdomain_identity_rejected(kp):

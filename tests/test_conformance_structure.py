@@ -72,9 +72,9 @@ def validate_publisher(p: dict) -> None:
 
 def validate_entry(e: dict) -> None:
     _require(e, "identifier", str, "CatalogEntry")
-    # `mediaType` per spec examples + ADR-0014 (the prose still says `type`; see
-    # catalog.catalog_entry — we follow the examples/binding).
-    _require(e, "mediaType", str, "CatalogEntry")
+    # `type` per merged spec PR #37 (see catalog.catalog_entry). The subject
+    # binding (subject.mediaType) is checked against this entry `type`.
+    _require(e, "type", str, "CatalogEntry")
     assert ("url" in e) ^ ("data" in e), "CatalogEntry: exactly one of url/data"
     _optional(e, "url", str, "CatalogEntry")
     _optional(e, "displayName", str, "CatalogEntry")
@@ -140,12 +140,12 @@ def test_emitted_catalog_is_structurally_conformant(signed_catalog):
 
 def test_rejects_missing_identifier():
     with pytest.raises(AssertionError):
-        validate_entry({"mediaType": "t", "url": "u"})
+        validate_entry({"type": "t", "url": "u"})
 
 
 def test_rejects_both_url_and_data():
     with pytest.raises(AssertionError):
-        validate_entry({"identifier": "i", "mediaType": "t", "url": "u", "data": {}})
+        validate_entry({"identifier": "i", "type": "t", "url": "u", "data": {}})
 
 
 def test_rejects_manifest_without_identity():

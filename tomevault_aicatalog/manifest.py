@@ -122,10 +122,10 @@ def _parse_iso8601(value: str) -> datetime:
 def build_trust_manifest(
     *,
     identity: str,
-    artifact_url: str,
     artifact_media_type: str,
     artifact_bytes: bytes,
     issued_at: str,
+    artifact_url: str | None = None,
     expires_at: str | None = None,
     attestations: list[dict] | None = None,
     provenance: list[dict] | None = None,
@@ -140,14 +140,22 @@ def build_trust_manifest(
     extension (see the module docstring) — it is not in the official v1.0 spec. A
     spec-only consumer may ignore it; we include it as our recommended best practice
     and contribution.
+
+    `artifact_url` is OPTIONAL, matching ADR-0014 and `verify_trust_manifest`, which
+    skips the url check when the signed subject asserts none. The digest is the
+    binding; the url is a convenience. Omitting it is the only way to attest an
+    artifact that is not fetchable from a public url — a confidential client file,
+    or one delivered into a customer's own storage — which a CatalogEntry cannot
+    express at all, since it hard-requires `url` XOR `data`.
     """
+    subject: dict = {}
+    if artifact_url is not None:
+        subject["url"] = artifact_url
+    subject["mediaType"] = artifact_media_type
+    subject["digest"] = sha256_digest(artifact_bytes)
     manifest: dict = {
         "identity": identity,
-        "subject": {
-            "url": artifact_url,
-            "mediaType": artifact_media_type,
-            "digest": sha256_digest(artifact_bytes),
-        },
+        "subject": subject,
         "issuedAt": issued_at,
     }
     if identity_type:

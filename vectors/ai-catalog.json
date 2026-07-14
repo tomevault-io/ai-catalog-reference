@@ -8,7 +8,7 @@
   "entries": [
     {
       "identifier": "urn:air:tomevault.io:skill:code-review",
-      "mediaType": "application/agent-skills+zip",
+      "type": "application/agent-skills+zip",
       "url": "https://tomevault.io/artifacts/code-review/skill.zip",
       "displayName": "Code Review Skill",
       "version": "1.0.0",

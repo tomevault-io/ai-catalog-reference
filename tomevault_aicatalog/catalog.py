@@ -25,11 +25,14 @@ def catalog_entry(
 ) -> dict:
     entry: dict = {
         "identifier": identifier,
-        # The entry's artifact media type. Spec examples + ADR-0014's subject
-        # binding (`subject.mediaType` MUST equal the entry's `mediaType`) use
-        # `mediaType`; we follow that (the Catalog Entry prose still says `type` —
-        # a spec-internal inconsistency we report, not perpetuate).
-        "mediaType": artifact_type,
+        # The entry's artifact media type. The spec renamed this field
+        # `mediaType` -> `type` in PR #37 (merged, from the 2026-04-30/05-14 TSC
+        # meetings, to avoid confusion with generic IANA media types), so we emit
+        # `type`. Our unmerged ADR-0014 subject binding is checked against it:
+        # `subject.mediaType` MUST equal the entry's `type`. (The standalone
+        # `examples/ai-catalog.json` still lags on `mediaType` — a spec-internal
+        # inconsistency we report, not perpetuate.)
+        "type": artifact_type,
         "url": url,
     }
     if display_name:
