@@ -12,11 +12,14 @@ Public surface:
     catalog     — assemble a Level 3 AI Catalog document
     fetch       — SSRF-safe artifact/attestation fetch
     resolve     — resolve an identity (did:web / https JWKS) to its signing key
+    conformance — third-party Agent Conformance AIR records + the reference consumer
+                  (verify_conformance_record) that reconciles the flat discovery hints
+                  against the signed predicate. Proposed extension, draft v0.1.
 """
 
-from . import attestations, catalog, fetch, jcs, jws, keys, manifest, resolve
+from . import attestations, catalog, conformance, fetch, jcs, jws, keys, manifest, resolve
 
 __all__ = [
-    "attestations", "catalog", "fetch", "jcs", "jws", "keys", "manifest", "resolve",
+    "attestations", "catalog", "conformance", "fetch", "jcs", "jws", "keys", "manifest", "resolve",
 ]
 __version__ = "0.1.0"
