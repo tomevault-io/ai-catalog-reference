@@ -21,7 +21,7 @@
         "identity": "did:web:tomevault.io",
         "subject": {
           "url": "https://tomevault.io/artifacts/code-review/skill.zip",
-          "mediaType": "application/agent-skills+zip",
+          "type": "application/agent-skills+zip",
           "digest": "sha256:fd18e3432b945fa40c87d75dc7a0487d751d9d5da3026b05bead453c3697cdcb"
         },
         "issuedAt": "2026-06-30T12:00:00Z",
@@ -43,7 +43,7 @@
             "sourceDigest": "sha256:fd18e3432b945fa40c87d75dc7a0487d751d9d5da3026b05bead453c3697cdcb"
           }
         ],
-        "metadata": {
+        "extensions": {
           "io.tomevault.scan": {
             "schemaVersion": "1.2",
             "grade": "gold",
@@ -55,7 +55,7 @@
             }
           }
         },
-        "signature": "eyJhbGciOiJFZERTQSIsImtpZCI6IjU2NDc1YWE3NTQ2MzQ3NGMifQ..VnLlHqahrZnDmghLwcHjHxtYpv3BxCIDeS0CLM1Yskpprz9vz1tRZ0wcueY9ZE98E4akubTA0uOm3zXc-Qw3Dg"
+        "signature": "eyJhbGciOiJFZERTQSIsImtpZCI6IjU2NDc1YWE3NTQ2MzQ3NGMifQ..00aXlmj8Te8JE6kL2qeFk4GS3VBGxKjQaBQqc8rYqonVotiv7jRMjlYA0QvJrSYoTot_HqdzIZRayOKxZ84-DQ"
       }
     }
   ]

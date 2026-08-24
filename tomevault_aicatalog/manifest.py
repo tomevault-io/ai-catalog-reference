@@ -1,34 +1,43 @@
 """AI Catalog Trust Manifest: build, sign, and verify.
 
-This implements the Level 3 "Trusted Catalog" trust mechanism exactly as the
-official AI Catalog spec (ai-catalog.io, v1.0 draft) defines it — a Trust Manifest
-with `identity`, `attestations[]`, `provenance[]`, and a `signature` that is a
-**detached JWS [RFC7515] over the JCS [RFC8785] canonicalization** of the manifest
-with `signature` removed; keys resolved by `kid` from a DID document or JWK Set.
+This implements the Level 3 "Trusted Catalog" trust mechanism as the official AI
+Catalog spec (ai-catalog.io, v1.0) defines it — a Trust Manifest with `identity`,
+`attestations[]`, `provenance[]`, and a `signature` that is a **detached JWS
+[RFC7515] over the JCS [RFC8785] canonicalization** of the manifest with
+`signature` removed; keys resolved by `kid` from a DID document or JWK Set.
 
-It ALSO implements ONE PROPOSED extension that is NOT in the official spec:
+Subject binding is NORMATIVE. A signed `subject {url?, type, digest}` ties the
+signature to the served artifact bytes, closing the substitution attack in which
+an attacker who controls the catalog document repoints an entry's `url` while
+keeping a valid manifest signature. The spec states: a Trust Manifest that
+carries a `signature` MUST include a `subject`, and consumers MUST confirm
+`subject.type` equals the entry's `type` and that the fetched bytes match
+`subject.digest`.
 
-  * subject-binding — a signed `subject {url, mediaType, digest}` that ties the
-    signature to the *served artifact bytes*. The official v1.0 spec has no such
-    field, which leaves a substitution attack open: an attacker who repoints an
-    entry's `url` to a different artifact keeps a valid manifest signature. This
-    is a documented gap in the current spec, not an oversight of ours; we add
-    `subject` to DEMONSTRATE a fix and offer it as a contribution. It is clearly
-    OURS-PROPOSED, not ratified — a spec-only consumer can ignore `subject` and
-    remain conformant, and `verify_manifest(require_subject_binding=False)` models
-    exactly the current-spec behaviour.
+PROVENANCE, stated precisely because an earlier version of this docstring did
+not. The decision is ADR-0019 (dated 2026-06-20, participants: Luca Muscariello,
+Cisco), arising from the STRIDE threat model of the Trust Manifest, merged in
+PR #47 on 2026-08-02 together with ADR-0020 on substantive members. This library
+implemented the binding on 2026-07-02 while it was in flight and called it
+"OURS-PROPOSED", which was not accurate: the decision record predates it. The
+contribution here is the demonstration and the enforcing verifier, not the idea.
 
-The other checks below ARE spec-conformant:
+`verify_manifest(require_subject_binding=False)` is retained ONLY to demonstrate
+the pre-2026-08-02 behaviour: run it that way and the swapped artifact is
+accepted, which is the attack; run it with the default and the signed
+`subject.digest` rejects the swap. It is a teaching switch, not a conformance
+mode — a consumer that skips subject binding is now non-conformant.
+
+The other checks are likewise spec-conformant:
   * identity anchoring — `identity` domain aligns with the publisher segment of
                         the entry's `urn:air:` identifier.
   * algorithm allowlist (RFC 8725), detached JWS over JCS (RFC 8785/7515).
   * freshness          — `issuedAt` required when signed; optional `expiresAt`.
+  * substantive members (ADR-0020) — a manifest carrying only `identity` and
+                        informational members MUST be omitted, not served empty.
 
 `verify_manifest` returns a structured VerificationResult listing every check and
-its outcome, so the same call doubles as the substitution-attack demonstration:
-run it with `require_subject_binding=False` and the swapped artifact is accepted
-(the open gap); run it with the default and the signed `subject.digest` rejects
-the swap (the proposed fix).
+its outcome.
 """
 
 from __future__ import annotations
@@ -37,6 +46,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from collections.abc import Mapping
 from typing import Callable
 from urllib.parse import urlparse
 
@@ -130,18 +140,17 @@ def build_trust_manifest(
     attestations: list[dict] | None = None,
     provenance: list[dict] | None = None,
     trust_schema: dict | None = None,
-    metadata: dict | None = None,
+    extensions: dict | None = None,
     identity_type: str | None = None,
 ) -> dict:
     """Assemble an unsigned Trust Manifest, including the proposed `subject`-binding.
 
     `subject` binds the signature to the exact served artifact bytes and closes the
-    substitution attack once the manifest is signed. NOTE: `subject` is a PROPOSED
-    extension (see the module docstring) — it is not in the official v1.0 spec. A
-    spec-only consumer may ignore it; we include it as our recommended best practice
-    and contribution.
+    substitution attack once the manifest is signed. It is REQUIRED by the spec
+    whenever the manifest is signed (Subject Binding; ADR-0019), and `subject.type`
+    MUST equal the containing entry's `type`.
 
-    `artifact_url` is OPTIONAL, matching ADR-0014 and `verify_trust_manifest`, which
+    `artifact_url` is OPTIONAL, matching the spec and `verify_trust_manifest`, which
     skips the url check when the signed subject asserts none. The digest is the
     binding; the url is a convenience. Omitting it is the only way to attest an
     artifact that is not fetchable from a public url — a confidential client file,
@@ -151,7 +160,7 @@ def build_trust_manifest(
     subject: dict = {}
     if artifact_url is not None:
         subject["url"] = artifact_url
-    subject["mediaType"] = artifact_media_type
+    subject["type"] = artifact_media_type
     subject["digest"] = sha256_digest(artifact_bytes)
     manifest: dict = {
         "identity": identity,
@@ -168,9 +177,38 @@ def build_trust_manifest(
         manifest["attestations"] = attestations
     if provenance:
         manifest["provenance"] = provenance
-    if metadata:
-        manifest["metadata"] = metadata
+    if extensions:
+        manifest["extensions"] = extensions
     return manifest
+
+
+def is_substantive(manifest: object) -> bool:
+    """True when a Trust Manifest carries at least one substantive trust member.
+
+    Spec (Trust Manifest > Required Members, ADR-0020): beyond `identity`, a Trust
+    Manifest MUST contain a `signature` (with its required `subject` and
+    `issuedAt`), a non-empty `attestations` array, a non-empty `provenance` array,
+    or a `trustSchema`. `identity`, `identityType`, `privacyPolicyUrl`,
+    `termsOfServiceUrl` and `extensions` do NOT satisfy it, and `subject`,
+    `issuedAt` and `expiresAt` count only as part of a `signature` (i.e. they do not
+    make an UNSIGNED manifest substantive). A manifest
+    that would carry only non-substantive members MUST be omitted rather than
+    served empty; consumers SHOULD treat one that violates this as absent.
+    """
+    if not isinstance(manifest, Mapping):
+        return False
+    if isinstance(manifest.get("signature"), str) and manifest["signature"]:
+        # A signature is substantive on its own. The spec's parenthetical ("with its
+        # required `subject` and `issuedAt`") describes the well-formed case; a signed
+        # manifest MISSING `subject` breaks the Subject Binding MUST, which the
+        # subject-binding check reports. Failing it here too would report one defect
+        # twice and would misclassify a substitution-vulnerable manifest as empty.
+        return True
+    for member in ("attestations", "provenance"):
+        value = manifest.get(member)
+        if isinstance(value, list) and value:
+            return True
+    return bool(manifest.get("trustSchema"))
 
 
 def sign_manifest(
@@ -232,9 +270,10 @@ def verify_manifest(
 ) -> VerificationResult:
     """Verify a Trust Manifest against its catalog entry.
 
-    Set `require_subject_binding=False` to model the pre-PR-#47 behaviour (no
+    Set `require_subject_binding=False` to model the pre-2026-08-02 behaviour (no
     signed url/digest binding) — used by the vectors to demonstrate that the
-    substitution attack succeeds without subject-binding and fails with it.
+    substitution attack succeeds without subject binding and fails with it. It is
+    a demonstration switch: a consumer that skips the binding is non-conformant.
     """
     result = VerificationResult()
     now = now or datetime.now(timezone.utc)
@@ -243,6 +282,12 @@ def verify_manifest(
     if not isinstance(manifest, dict):
         result.add("manifest-structure", False, "manifest is not a JSON object")
         return result
+
+    # 0. Substantive members (ADR-0020): a manifest carrying only `identity` and
+    #    informational members adds nothing and misleads. The spec requires
+    #    producers to omit it entirely and consumers to treat it as absent.
+    result.add("substantive-members", is_substantive(manifest),
+               "carries a signature, attestations, provenance or trustSchema")
 
     # 1. Identity anchoring: identity domain MUST align with the entry's publisher.
     try:
@@ -293,7 +338,8 @@ def verify_manifest(
         except (ValueError, AttributeError, TypeError) as exc:
             result.add("freshness-expiresAt", False, f"unparseable expiresAt: {exc}")
 
-    # 4. Subject-binding (PR #47): the signed subject MUST match the served artifact.
+    # 4. Subject binding (spec: Subject Binding / ADR-0019): the signed subject
+    #    MUST match the served artifact.
     if require_subject_binding:
         subject = manifest.get("subject")
         if not isinstance(subject, dict):
@@ -303,7 +349,7 @@ def verify_manifest(
             # subject.url is OPTIONAL (ADR-0014): the signed digest is the binding,
             # so a manifest need not pin a url. Only enforce the url-match WHEN the
             # signed subject actually asserts one; an absent url means "not bound to
-            # a url" and is skipped, not failed. The digest + mediaType checks below
+            # a url" and is skipped, not failed. The digest + type checks below
             # remain the substitution-attack guard in either case.
             sig_url = subject.get("url")
             if sig_url is not None:
@@ -316,9 +362,9 @@ def verify_manifest(
                     url_ok = sig_url == entry_url
                     result.add("subject-url-matches-entry", url_ok,
                                f"subject.url={sig_url!r} entry.url={entry_url!r}")
-            type_ok = subject.get("mediaType") == entry_type
-            result.add("subject-mediaType-matches-entry", type_ok,
-                       f"subject.mediaType={subject.get('mediaType')!r} entry.type={entry_type!r}")
+            type_ok = subject.get("type") == entry_type
+            result.add("subject-type-matches-entry", type_ok,
+                       f"subject.type={subject.get('type')!r} entry.type={entry_type!r}")
             sig_digest = subject.get("digest")
             algo, _hex = _parse_digest(sig_digest)
             if algo not in _STRONG_DIGEST_ALGOS:

@@ -93,7 +93,7 @@ def build_signed_entry(artifact_bytes: bytes) -> dict:
             "sourceId": "https://github.com/tomevault/code-review-skill",
             "sourceDigest": attestations.sha256_digest(artifact_bytes),
         }],
-        metadata={"io.tomevault.scan": {
+        extensions={"io.tomevault.scan": {
             "schemaVersion": SCAN_REPORT["schemaVersion"],
             "grade": SCAN_REPORT["grade"],
             "rulesVersion": SCAN_REPORT["rulesVersion"],

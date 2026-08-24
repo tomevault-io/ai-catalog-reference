@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tomevault-aicatalog"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reference implementation of the AI Catalog Trust Manifest (detached EdDSA JWS over JCS) with a substitution-attack vector suite."
 readme = "README.md"
 license = { text = "Apache-2.0" }

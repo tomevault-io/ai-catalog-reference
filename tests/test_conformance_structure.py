@@ -46,8 +46,8 @@ def validate_provenance(p: dict) -> None:
 
 
 def validate_subject(s: dict) -> None:
-    # PR #47 Subject: mediaType + digest required, url optional.
-    _require(s, "mediaType", str, "Subject")
+    # Subject Binding (ADR-0019): type + digest required, url optional.
+    _require(s, "type", str, "Subject")
     _require(s, "digest", str, "Subject")
     _optional(s, "url", str, "Subject")
 
@@ -62,7 +62,7 @@ def validate_trust_manifest(tm: dict) -> None:
         validate_provenance(p)
     _optional(tm, "signature", str, "TrustManifest")
     _optional(tm, "issuedAt", str, "TrustManifest")
-    _optional(tm, "metadata", dict, "TrustManifest")
+    _optional(tm, "extensions", dict, "TrustManifest")
 
 
 def validate_publisher(p: dict) -> None:
@@ -73,7 +73,7 @@ def validate_publisher(p: dict) -> None:
 def validate_entry(e: dict) -> None:
     _require(e, "identifier", str, "CatalogEntry")
     # `type` per merged spec PR #37 (see catalog.catalog_entry). The subject
-    # binding (subject.mediaType) is checked against this entry `type`.
+    # binding (subject.type) is checked against this entry `type`.
     _require(e, "type", str, "CatalogEntry")
     assert ("url" in e) ^ ("data" in e), "CatalogEntry: exactly one of url/data"
     _optional(e, "url", str, "CatalogEntry")
@@ -91,7 +91,7 @@ def validate_catalog(c: dict) -> None:
     _require(c, "entries", list, "AICatalog")
     if "host" in c:
         _require(c["host"], "displayName", str, "HostInfo")
-    _optional(c, "metadata", dict, "AICatalog")
+    _optional(c, "extensions", dict, "AICatalog")
     for e in c["entries"]:
         validate_entry(e)
 
@@ -119,7 +119,7 @@ def signed_catalog():
         provenance=[{"relation": "publishedFrom",
                      "sourceId": "https://github.com/tomevault/x",
                      "sourceDigest": attestations.sha256_digest(artifact)}],
-        metadata={"io.tomevault.scan": {"grade": "gold"}})
+        extensions={"io.tomevault.scan": {"grade": "gold"}})
     signed = manifest.sign_manifest(tm, priv, kid)
     entry = catalog.catalog_entry(
         identifier="urn:air:tomevault.io:skill:x", artifact_type=mt, url=url,
@@ -150,7 +150,7 @@ def test_rejects_both_url_and_data():
 
 def test_rejects_manifest_without_identity():
     with pytest.raises(AssertionError):
-        validate_trust_manifest({"subject": {"mediaType": "m", "digest": "sha256:x"}})
+        validate_trust_manifest({"subject": {"type": "m", "digest": "sha256:x"}})
 
 
 def test_rejects_subject_without_mediatype():

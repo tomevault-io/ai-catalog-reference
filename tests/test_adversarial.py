@@ -211,7 +211,7 @@ def test_subject_url_mismatch_still_rejected(kp):
         artifact_media_type=MT, artifact_bytes=ARTIFACT,
         issued_at="2026-06-30T12:00:00Z")
     signed = manifest.sign_manifest(m, priv, kid)
-    r = _verify(signed, pub)  # entry_url=URL, digest/mediaType still match
+    r = _verify(signed, pub)  # entry_url=URL, digest/type still match
     assert not r.ok
     assert any(c.name == "subject-url-matches-entry" and not c.passed for c in r.checks)
 
@@ -241,7 +241,7 @@ def test_builder_omits_subject_url_when_not_given(kp):
         identity="did:web:tomevault.io", artifact_media_type=MT,
         artifact_bytes=ARTIFACT, issued_at="2026-06-30T12:00:00Z")
     assert "url" not in m["subject"]
-    assert m["subject"]["mediaType"] == MT
+    assert m["subject"]["type"] == MT
     assert m["subject"]["digest"].startswith("sha256:")
     # And it must survive the round trip: signed, then verified against an entry.
     signed = manifest.sign_manifest(m, priv, kid)

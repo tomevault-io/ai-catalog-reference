@@ -15,11 +15,14 @@ Public surface:
     conformance — third-party Agent Conformance AIR records + the reference consumer
                   (verify_conformance_record) that reconciles the flat discovery hints
                   against the signed predicate. Proposed extension, draft v0.1.
+    intoto      — re-express a TomeVault attestation as an in-toto Statement v1 in a
+                  DSSE envelope, so off-the-shelf supply-chain verifiers read it.
 """
 
-from . import attestations, catalog, conformance, fetch, jcs, jws, keys, manifest, resolve
+from . import attestations, catalog, conformance, fetch, intoto, jcs, jws, keys, manifest, resolve
 
 __all__ = [
-    "attestations", "catalog", "conformance", "fetch", "jcs", "jws", "keys", "manifest", "resolve",
+    "attestations", "catalog", "conformance", "fetch", "intoto", "jcs", "jws", "keys",
+    "manifest", "resolve",
 ]
-__version__ = "0.1.0"
+__version__ = "0.2.0"

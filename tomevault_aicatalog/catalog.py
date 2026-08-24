@@ -22,16 +22,14 @@ def catalog_entry(
     tags: list[str] | None = None,
     updated_at: str | None = None,
     publisher: dict | None = None,
+    extensions: dict | None = None,
 ) -> dict:
     entry: dict = {
         "identifier": identifier,
-        # The entry's artifact media type. The spec renamed this field
-        # `mediaType` -> `type` in PR #37 (merged, from the 2026-04-30/05-14 TSC
-        # meetings, to avoid confusion with generic IANA media types), so we emit
-        # `type`. Our unmerged ADR-0014 subject binding is checked against it:
-        # `subject.mediaType` MUST equal the entry's `type`. (The standalone
-        # `examples/ai-catalog.json` still lags on `mediaType` — a spec-internal
-        # inconsistency we report, not perpetuate.)
+        # The entry's artifact type. ADR-0014 renamed this field `mediaType` ->
+        # `type` (and removed `mediaType` from Attestation objects entirely). The
+        # signed subject binding is checked against it: `subject.type` MUST equal
+        # the entry's `type` (Subject Binding, ADR-0019).
         "type": artifact_type,
         "url": url,
     }
@@ -47,6 +45,8 @@ def catalog_entry(
         entry["updatedAt"] = updated_at
     if publisher:
         entry["publisher"] = publisher
+    if extensions:
+        entry["extensions"] = extensions
     entry["trustManifest"] = trust_manifest
     return entry
 
@@ -57,7 +57,7 @@ def ai_catalog(
     entries: list[dict],
     host_identifier: str | None = None,
     documentation_url: str | None = None,
-    metadata: dict | None = None,
+    extensions: dict | None = None,
 ) -> dict:
     host: dict = {"displayName": host_display_name}
     if host_identifier:
@@ -69,6 +69,6 @@ def ai_catalog(
         "host": host,
         "entries": entries,
     }
-    if metadata:
-        catalog["metadata"] = metadata
+    if extensions:
+        catalog["extensions"] = extensions
     return catalog
